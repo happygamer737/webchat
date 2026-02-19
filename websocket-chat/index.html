@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Upgraded WebSocket Chat</title>
+<style>
+body { margin:0; font-family:'Segoe UI',sans-serif; background:#f0f2f5; display:flex; justify-content:center; align-items:center; height:100vh; }
+.chat-container { width:500px; height:650px; background:white; border-radius:12px; display:flex; flex-direction:column; box-shadow:0 4px 20px rgba(0,0,0,0.1); }
+.chat-header { background:#4a76a8; color:white; padding:15px; text-align:center; font-weight:bold; font-size:18px; display:flex; justify-content:space-between; align-items:center; }
+.online-users { font-size:12px; color:#f0f0f0; }
+.chat-messages { flex:1; padding:10px; overflow-y:auto; background:#e5ddd5; position:relative; }
+.chat-message { margin-bottom:10px; padding:8px 12px; border-radius:12px; max-width:75%; word-wrap:break-word; display:flex; flex-direction:column; opacity:0; transform:translateY(20px); transition:all 0.3s ease; }
+.chat-message.show { opacity:1; transform:translateY(0); }
+.self { background:#dcf8c6; align-self:flex-end; }
+.other { background:white; align-self:flex-start; }
+.username { font-weight:bold; margin-bottom:2px; }
+.timestamp { font-size:10px; color:gray; text-align:right; }
+.typing-indicator { font-size:12px; color:gray; font-style:italic; margin-left:10px; margin-bottom:5px; }
+.chat-input { display:flex; border-top:1px solid #ccc; }
+.chat-input input { flex:1; border:none; padding:15px; font-size:16px; outline:none; }
+.chat-input button { border:none; background:#4a76a8; color:white; font-size:16px; cursor:pointer; padding:15px 10px; }
+.chat-input button:hover { background:#3a5a80; }
+a { color:#0645ad; text-decoration:underline; }
+</style>
+</head>
+<body>
+
+<div class="chat-container">
+    <div class="chat-header">
+        <span>Upgraded Chat</span>
+        <span class="online-users" id="onlineUsers"></span>
+    </div>
+    <div class="chat-messages" id="messages"></div>
+    <div class="typing-indicator" id="typingIndicator"></div>
+    <div class="chat-input">
+        <input type="text" id="msgInput" placeholder="Type a message...">
+        <button id="sendBtn">Send</button>
+    </div>
+</div>
+
+<script>
+const socket = new WebSocket("ws://localhost:8080");
+const messagesDiv = document.getElementById('messages');
+const input = document.getElementById('msgInput');
+const sendBtn = document.getElementById('sendBtn');
+const typingIndicator = document.getElementById('typingIndicator');
+const onlineUsers = document.getElementById('onlineUsers');
+
+const username = prompt("Enter your name") || "Guest";
+const userColor = '#' + Math.floor(Math.random()*16777215).toString(16);
+
+// Join chat
+socket.addEventListener('open', ()=>socket.send("__join__:" + username));
+
+// Append message with animation & clickable links
+function appendMessage(sender,text,type){
+    const div=document.createElement('div');
+    div.className=`chat-message ${type}`;
+
+    const userSpan=document.createElement('span');
+    userSpan.className='username';
+    userSpan.textContent=sender;
+    userSpan.style.color=sender===username?userColor:'#000';
+    div.appendChild(userSpan);
+
+    const msgSpan=document.createElement('span');
+    msgSpan.innerHTML=text.replace(/(https?:\/\/[^\s]+)/g,'<a href="$1" target="_blank">$1</a>');
+    div.appendChild(msgSpan);
+
+    const timeSpan=document.createElement('span');
+    timeSpan.className='timestamp';
+    const now=new Date();
+    timeSpan.textContent=now.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+    div.appendChild(timeSpan);
+
+    messagesDiv.appendChild(div);
+    setTimeout(()=>div.classList.add('show'),10);
+    messagesDiv.scrollTop=messagesDiv.scrollHeight;
+}
+
+// Typing indicator
+let typingTimeout;
+input.addEventListener('input', ()=>{
+    socket.send(username+" is typing...");
+    clearTimeout(typingTimeout);
+    typingTimeout=setTimeout(()=>typingIndicator.textContent='',1500);
+});
+
+// WebSocket events
+socket.addEventListener('message', event=>{
+    if(event.data.startsWith("__users__:")){
+        onlineUsers.textContent="Online: "+event.data.split("__users__:")[1];
+        return;
+    }
+    if(event.data.endsWith("is typing...") && !event.data.startsWith(username)){
+        typingIndicator.textContent=event.data;
+        return;
+    }
+    typingIndicator.textContent='';
+    const index=event.data.indexOf(": ");
+    if(index===-1) return;
+    const sender=event.data.slice(0,index);
+    const msg=event.data.slice(index+2);
+    const type=sender===username?"self":"other";
+    appendMessage(sender,msg,type);
+});
+
+// Send message
+sendBtn.addEventListener('click', ()=>{
+    const msg=input.value.trim();
+    if(!msg) return;
+    socket.send(username+": "+msg);
+    input.value='';
+});
+
+// Enter key
+input.addEventListener('keypress',e=>{if(e.key==='Enter') sendBtn.click();});
+</script>
+
+</body>
+</html>
